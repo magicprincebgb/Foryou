@@ -98,12 +98,17 @@ export async function POST(request: Request) {
       phrase,
       language_preset: languagePreset,
       config,
-      compressed_frame_data: compressedFrameData,
+      frame_data: { compressed: compressedFrameData },
       expires_at: expiresAt,
     });
 
     if (dbError) {
-      console.error("[POST /api/creations] Supabase insert failed:", dbError.message);
+      console.error(
+        "[POST /api/creations] Supabase insert failed:",
+        dbError.code,
+        dbError.message,
+        dbError.hint,
+      );
       return NextResponse.json(
         { error: "Failed to save your creation. Please try again." },
         { status: 500 },

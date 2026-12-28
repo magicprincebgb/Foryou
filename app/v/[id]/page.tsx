@@ -61,7 +61,7 @@ async function loadCreationById(id: string): Promise<LoadCreationOutcome> {
     const { data, error } = await supabase
       .from("ascii_creations")
       .select(
-        "id, media_type, phrase, language_preset, config, compressed_frame_data, created_at, expires_at",
+        "id, media_type, phrase, language_preset, config, frame_data, created_at, expires_at",
       )
       .eq("id", id)
       .maybeSingle<CreationRow>();

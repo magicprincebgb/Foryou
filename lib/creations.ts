@@ -68,13 +68,15 @@ export interface CreationRecord {
   expiresAt: string;
 }
 
+export type StoredFrameData = string | { compressed: string };
+
 export interface CreationRow {
   id: string;
   media_type: MediaKind;
   phrase: string;
   language_preset: string;
   config: AsciiCanvasConfig;
-  compressed_frame_data: string;
+  frame_data: StoredFrameData;
   created_at: string;
   expires_at: string;
 }
@@ -383,6 +385,20 @@ export function validateCreateCreationPayload(
   };
 }
 
+export function extractCompressedFrameData(frameData: StoredFrameData): string {
+  if (typeof frameData === "string") {
+    return frameData;
+  }
+  if (
+    frameData &&
+    typeof frameData === "object" &&
+    typeof frameData.compressed === "string"
+  ) {
+    return frameData.compressed;
+  }
+  return "";
+}
+
 export function mapRowToCreationRecord(row: CreationRow): CreationRecord {
   return {
     id: row.id,
@@ -390,7 +406,7 @@ export function mapRowToCreationRecord(row: CreationRow): CreationRecord {
     phrase: row.phrase,
     languagePreset: row.language_preset,
     config: row.config,
-    compressedFrameData: row.compressed_frame_data,
+    compressedFrameData: extractCompressedFrameData(row.frame_data),
     createdAt: row.created_at,
     expiresAt: row.expires_at,
   };
