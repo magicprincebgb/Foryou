@@ -29,7 +29,7 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-7 px-4 py-8 sm:px-6 sm:py-10">
+      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-2.5 py-6 sm:gap-7 sm:px-6 sm:py-10">
         <div className="flex flex-col gap-2">
           <p className="font-mono text-xs tracking-[0.2em] text-rose-400 uppercase">
             foryou.magicprincebgb.tech

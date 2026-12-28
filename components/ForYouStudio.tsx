@@ -11,6 +11,8 @@ import {
   Hand,
   Link2,
   Loader2,
+  Maximize2,
+  Minimize2,
   Palette,
   Pause,
   Play,
@@ -43,7 +45,9 @@ import type {
   CreateCreationPayload,
   CreateCreationResponse,
 } from "@/lib/creations";
+import { useFullscreenMode } from "@/lib/useFullscreenMode";
 import { MediaUploader } from "@/components/MediaUploader";
+import { RotatePhoneOverlay } from "@/components/RotatePhoneOverlay";
 import {
   AsciiCanvas,
   DEFAULT_ASCII_CONFIG,
@@ -162,8 +166,17 @@ const TEXT_TABS: ReadonlyArray<{
 ];
 
 export function ForYouStudio() {
+  const fullscreenStageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sampleMedia = useMemo(() => createSampleHeartMedia(), []);
+
+  const {
+    isFullscreen,
+    showRotatePrompt,
+    dismissRotatePrompt,
+    enterFullscreen,
+    exitFullscreen,
+  } = useFullscreenMode(fullscreenStageRef);
 
   const [uploadedMedia, setUploadedMedia] = useState<ProcessedMediaResult | null>(null);
   const [paused, setPaused] = useState<boolean>(false);
@@ -362,6 +375,15 @@ export function ForYouStudio() {
             </span>
             <button
               type="button"
+              onClick={() => void enterFullscreen()}
+              title="Full Screen Mode"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-surface px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25"
+            >
+              <Maximize2 className="h-3.5 w-3.5 text-rose-400" />
+              <span className="hidden sm:inline">Full Screen</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setPaused((p) => !p)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-surface px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25"
             >
@@ -380,13 +402,48 @@ export function ForYouStudio() {
           </div>
         </div>
 
-        {/* Live 60 FPS ASCII Canvas */}
-        <AsciiCanvas
-          ref={canvasRef}
-          media={activeMedia}
-          config={canvasConfig}
-          paused={paused}
-        />
+        {/* Live 60 FPS ASCII Canvas (Expands smoothly to true Full Screen on click) */}
+        <div
+          ref={fullscreenStageRef}
+          className={
+            isFullscreen
+              ? "fixed inset-0 z-50 h-dvh w-screen bg-[#050508]"
+              : "w-full"
+          }
+        >
+          <AsciiCanvas
+            ref={canvasRef}
+            media={activeMedia}
+            config={canvasConfig}
+            paused={paused}
+            fullBleed={isFullscreen}
+            className={
+              isFullscreen
+                ? "h-full w-full rounded-none border-0 shadow-none"
+                : ""
+            }
+          />
+
+          {isFullscreen && (
+            <button
+              type="button"
+              onClick={() => void exitFullscreen()}
+              title="Exit Full Screen (Esc)"
+              aria-label="Exit Full Screen"
+              className="fixed top-3 right-3 z-50 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0b0b11]/78 px-3 py-1.5 text-xs font-medium text-zinc-200 shadow-lg backdrop-blur-md transition hover:border-white/30 hover:text-white"
+            >
+              <Minimize2 className="h-3.5 w-3.5 text-rose-400" />
+              <span>Exit</span>
+            </button>
+          )}
+
+          {showRotatePrompt && (
+            <RotatePhoneOverlay
+              onExit={() => void exitFullscreen()}
+              onContinuePortrait={dismissRotatePrompt}
+            />
+          )}
+        </div>
 
         {/* Primary 24-Hour Share CTA Bar */}
         <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-surface p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">

@@ -13,8 +13,6 @@ export interface ExportVideoOptions {
   durationMs?: number;
   /** Stream capture frame rate (defaults to 30 FPS) */
   fps?: number;
-  /** Run a gentle automated wave sweep across the canvas during recording (default: true) */
-  autoWaveSweep?: boolean;
   /** Progress callback for displaying "Recording video... X%" */
   onProgress?: (progress: VideoExportProgress) => void;
   /** Optional AbortSignal to cancel recording */
@@ -107,8 +105,41 @@ export async function exportCanvasAsPng(
 
   let blob: Blob;
   try {
+    // If fullBleed viewport has letterbox padding around the artwork, crop PNG tightly to the artwork rect
+    let sourceCanvas: HTMLCanvasElement = canvas;
+    let croppedCanvas: HTMLCanvasElement | null = null;
+    const artRectStr = canvas.dataset.foryouArtRect;
+    if (artRectStr) {
+      const [ax, ay, aw, ah, dpr] = artRectStr.split(",").map(Number);
+      if (
+        Number.isFinite(ax) &&
+        Number.isFinite(ay) &&
+        Number.isFinite(aw) &&
+        Number.isFinite(ah) &&
+        Number.isFinite(dpr) &&
+        aw > 0 &&
+        ah > 0 &&
+        (ax > 0 || ay > 0)
+      ) {
+        const sx = Math.max(0, Math.round(ax * dpr));
+        const sy = Math.max(0, Math.round(ay * dpr));
+        const sw = Math.min(canvas.width - sx, Math.round(aw * dpr));
+        const sh = Math.min(canvas.height - sy, Math.round(ah * dpr));
+        if (sw > 0 && sh > 0) {
+          croppedCanvas = document.createElement("canvas");
+          croppedCanvas.width = sw;
+          croppedCanvas.height = sh;
+          const cropCtx = croppedCanvas.getContext("2d");
+          if (cropCtx) {
+            cropCtx.drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+            sourceCanvas = croppedCanvas;
+          }
+        }
+      }
+    }
+
     blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
+      sourceCanvas.toBlob(
         (result) => {
           if (result) {
             resolve(result);
@@ -120,6 +151,11 @@ export async function exportCanvasAsPng(
         1.0,
       );
     });
+
+    if (croppedCanvas) {
+      croppedCanvas.width = 0;
+      croppedCanvas.height = 0;
+    }
   } finally {
     setCanvasExportLock(canvas, false);
   }
@@ -133,39 +169,9 @@ export async function exportCanvasAsPng(
   };
 }
 
-function dispatchSweepEvent(
-  canvas: HTMLCanvasElement,
-  type: "pointermove" | "pointerleave",
-  clientX: number,
-  clientY: number,
-): void {
-  if (typeof PointerEvent !== "undefined") {
-    canvas.dispatchEvent(
-      new PointerEvent(type, {
-        clientX,
-        clientY,
-        pointerType: "mouse",
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    return;
-  }
-
-  canvas.dispatchEvent(
-    new MouseEvent(type === "pointerleave" ? "mouseleave" : "mousemove", {
-      clientX,
-      clientY,
-      bubbles: true,
-      cancelable: true,
-    }),
-  );
-}
-
 /**
- * Records the animated HTML5 <canvas> via canvas.captureStream(30) + MediaRecorder,
- * optionally sweeping a gentle automated wave across the canvas so the saved clip
- * feels alive even without cursor movement, then downloads the finished file.
+ * Records the animated HTML5 <canvas> cleanly via canvas.captureStream(30) +
+ * MediaRecorder (locking the canvas to 1x full-frame) and downloads the finished file.
  */
 export async function exportCanvasAsVideo(
   canvas: HTMLCanvasElement,
@@ -175,7 +181,6 @@ export async function exportCanvasAsVideo(
     id,
     durationMs = 5000,
     fps = 30,
-    autoWaveSweep = true,
     onProgress,
     signal,
   } = options;
@@ -218,20 +223,12 @@ export async function exportCanvasAsVideo(
     : extension;
 
   const chunks: BlobPart[] = [];
-  let sweepRafId = 0;
   let stopTimeoutId = 0;
   let progressIntervalId = 0;
-  let sweptActive = false;
 
   const cleanup = () => {
-    if (sweepRafId) window.cancelAnimationFrame(sweepRafId);
     if (stopTimeoutId) window.clearTimeout(stopTimeoutId);
     if (progressIntervalId) window.clearInterval(progressIntervalId);
-    if (sweptActive) {
-      const rect = canvas.getBoundingClientRect();
-      dispatchSweepEvent(canvas, "pointerleave", rect.left, rect.top);
-      sweptActive = false;
-    }
     stream.getTracks().forEach((track) => track.stop());
     setCanvasExportLock(canvas, false);
   };
@@ -320,42 +317,6 @@ export async function exportCanvasAsVideo(
         mimeType: resolvedMimeType,
       });
     }, 65);
-
-    // Optional gentle automated figure-8 wave sweep across the canvas during recording
-    if (autoWaveSweep) {
-      const sweepStartRatio = 0.1;
-      const sweepEndRatio = 0.82;
-
-      const stepSweep = (now: number) => {
-        if (recorder.state !== "recording") return;
-        const progress = (now - startTime) / clampedDurationMs;
-
-        if (progress >= sweepStartRatio && progress <= sweepEndRatio) {
-          const rect = canvas.getBoundingClientRect();
-          if (rect.width > 0 && rect.height > 0) {
-            const u =
-              (progress - sweepStartRatio) / (sweepEndRatio - sweepStartRatio);
-            // Smooth ease-in-out figure-8 / Lissajous glide
-            const nx = 0.5 + 0.34 * Math.sin(u * Math.PI * 2);
-            const ny = 0.5 + 0.22 * Math.sin(u * Math.PI * 4);
-            const clientX = rect.left + nx * rect.width;
-            const clientY = rect.top + ny * rect.height;
-            dispatchSweepEvent(canvas, "pointermove", clientX, clientY);
-            sweptActive = true;
-          }
-        } else if (progress > sweepEndRatio && sweptActive) {
-          const rect = canvas.getBoundingClientRect();
-          dispatchSweepEvent(canvas, "pointerleave", rect.left, rect.top);
-          sweptActive = false;
-        }
-
-        if (progress < 1) {
-          sweepRafId = window.requestAnimationFrame(stepSweep);
-        }
-      };
-
-      sweepRafId = window.requestAnimationFrame(stepSweep);
-    }
 
     stopTimeoutId = window.setTimeout(() => {
       if (recorder.state === "recording") {

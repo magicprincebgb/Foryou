@@ -79,8 +79,12 @@ export interface AsciiCanvasProps {
   config: AsciiCanvasConfig;
   /** Pause video playback & idle animation while keeping static render */
   paused?: boolean;
+  /** Fill the parent container (e.g. 100vw x 100dvh) so zoomed art expands edge-to-edge on mobile */
+  fullBleed?: boolean;
   /** Optional className applied to the outer responsive container */
   className?: string;
+  /** Optional className for positioning the floating zoom HUD pill */
+  zoomHudClassName?: string;
   /** Accessible label for the canvas */
   ariaLabel?: string;
 }
@@ -708,23 +712,54 @@ interface CameraState {
   animating: boolean;
 }
 
+interface ViewportMetrics {
+  width: number;
+  height: number;
+  dpr: number;
+  /** Fitted artwork rectangle inside the viewport (equals full viewport when not fullBleed) */
+  artX: number;
+  artY: number;
+  artW: number;
+  artH: number;
+}
+
 function clampCameraValues(
   scale: number,
   offsetX: number,
   offsetY: number,
-  width: number,
-  height: number,
+  metrics: ViewportMetrics,
 ): { scale: number; offsetX: number; offsetY: number } {
   const clampedScale = Math.max(MIN_ZOOM_SCALE, Math.min(MAX_ZOOM_SCALE, scale));
   if (clampedScale <= 1.002) {
     return { scale: 1, offsetX: 0, offsetY: 0 };
   }
-  const minX = width * (1 - clampedScale);
-  const minY = height * (1 - clampedScale);
+
+  const { width, height, artX, artY, artW, artH } = metrics;
+  const scaledW = artW * clampedScale;
+  const scaledH = artH * clampedScale;
+
+  let nextX: number;
+  if (scaledW <= width) {
+    nextX = (width - scaledW) * 0.5 - artX * clampedScale;
+  } else {
+    const minX = width - (artX + artW) * clampedScale;
+    const maxX = -artX * clampedScale;
+    nextX = Math.max(minX, Math.min(maxX, offsetX));
+  }
+
+  let nextY: number;
+  if (scaledH <= height) {
+    nextY = (height - scaledH) * 0.5 - artY * clampedScale;
+  } else {
+    const minY = height - (artY + artH) * clampedScale;
+    const maxY = -artY * clampedScale;
+    nextY = Math.max(minY, Math.min(maxY, offsetY));
+  }
+
   return {
     scale: clampedScale,
-    offsetX: Math.max(minX, Math.min(0, offsetX)),
-    offsetY: Math.max(minY, Math.min(0, offsetY)),
+    offsetX: nextX,
+    offsetY: nextY,
   };
 }
 
@@ -736,7 +771,9 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
       media,
       config,
       paused = false,
+      fullBleed = false,
       className = "",
+      zoomHudClassName = "right-3 bottom-3",
       ariaLabel = "Interactive animated ASCII typography canvas",
     },
     forwardedRef,
@@ -782,10 +819,14 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
     const sampledFrameRef = useRef<SampledGlyphFrame | null>(null);
     const sampledMediaRef = useRef<AsciiMediaData | null>(null);
 
-    const sizeRef = useRef<{ width: number; height: number; dpr: number }>({
+    const sizeRef = useRef<ViewportMetrics>({
       width: 640,
       height: Math.round(640 / Math.max(0.25, aspectRatio || 1)),
       dpr: 2,
+      artX: 0,
+      artY: 0,
+      artW: 640,
+      artH: Math.round(640 / Math.max(0.25, aspectRatio || 1)),
     });
 
     // 60 FPS camera state stored in ref (zero React re-renders per frame)
@@ -927,8 +968,8 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
      */
     const zoomAtLocalPoint = useCallback(
       (nextScaleRaw: number, anchorX: number, anchorY: number, animate: boolean) => {
-        const { width, height } = sizeRef.current;
-        if (width <= 0 || height <= 0) return;
+        const metrics = sizeRef.current;
+        if (metrics.width <= 0 || metrics.height <= 0) return;
 
         const cam = cameraRef.current;
         const baseScale = animate ? cam.targetScale : cam.scale;
@@ -948,8 +989,7 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
           targetScale,
           rawOffsetX,
           rawOffsetY,
-          width,
-          height,
+          metrics,
         );
 
         cam.targetScale = clamped.scale;
@@ -1014,9 +1054,10 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
         const worldX = (canvasX - activeOffsetX) / activeScale;
         const worldY = (canvasY - activeOffsetY) / activeScale;
 
+        const { artX, artY, artW, artH } = sizeRef.current;
         const field = physicsRef.current;
-        const gx = (worldX / rect.width) * field.cols;
-        const gy = (worldY / rect.height) * field.rows;
+        const gx = ((worldX - artX) / Math.max(1, artW)) * field.cols;
+        const gy = ((worldY - artY) / Math.max(1, artH)) * field.rows;
 
         const ptr = wavePointerRef.current;
         const moveDx = ptr.hasPrev ? gx - ptr.prevGridX : 0;
@@ -1186,7 +1227,7 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
             const prev = pinchRef.current;
             const ratio = prev.prevDist > 8 ? dist / prev.prevDist : 1;
             const cam = cameraRef.current;
-            const { width, height } = sizeRef.current;
+            const metrics = sizeRef.current;
 
             const worldX = (prev.prevMidX - cam.offsetX) / cam.scale;
             const worldY = (prev.prevMidY - cam.offsetY) / cam.scale;
@@ -1200,8 +1241,7 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
               nextScale,
               rawOffsetX,
               rawOffsetY,
-              width,
-              height,
+              metrics,
             );
 
             cam.scale = clamped.scale;
@@ -1233,13 +1273,11 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
 
             const cam = cameraRef.current;
             if (cam.scale > 1.05 && touchZoomModeRef.current === "pan") {
-              const { width, height } = sizeRef.current;
               const clamped = clampCameraValues(
                 cam.scale,
                 cam.offsetX + dx,
                 cam.offsetY + dy,
-                width,
-                height,
+                sizeRef.current,
               );
               cam.offsetX = clamped.offsetX;
               cam.offsetY = clamped.offsetY;
@@ -1266,13 +1304,11 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
           mouseDragRef.current.lastY = localY;
 
           const cam = cameraRef.current;
-          const { width, height } = sizeRef.current;
           const clamped = clampCameraValues(
             cam.scale,
             cam.offsetX + dx,
             cam.offsetY + dy,
-            width,
-            height,
+            sizeRef.current,
           );
           cam.offsetX = clamped.offsetX;
           cam.offsetY = clamped.offsetY;
@@ -1490,7 +1526,7 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
       return () => window.removeEventListener("keydown", handleKeyDown);
     }, [resetZoom, zoomAtLocalPoint]);
 
-    // Keep canvas at full HiDPI resolution (minimum 2x backing) & keep camera clamped on resize
+    // Keep canvas at full HiDPI resolution (minimum 2x backing) & fit artwork cleanly
     useEffect(() => {
       const container = containerRef.current;
       const canvas = canvasRef.current;
@@ -1499,14 +1535,51 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
       const updateCanvasSize = () => {
         const safeAspect = Math.max(0.35, Math.min(3.0, aspectRatio || 1));
         const rect = container.getBoundingClientRect();
-        const cssWidth = Math.max(240, Math.floor(rect.width));
-        const cssHeight = Math.max(180, Math.round(cssWidth / safeAspect));
         const dpr = Math.max(2, Math.min(window.devicePixelRatio || 1, 3));
 
-        const prevSize = sizeRef.current;
-        sizeRef.current = { width: cssWidth, height: cssHeight, dpr };
+        let cssWidth: number;
+        let cssHeight: number;
+        let artX = 0;
+        let artY = 0;
+        let artW: number;
+        let artH: number;
 
-        // Proportionally preserve camera offsets if container resizes while zoomed
+        if (fullBleed) {
+          cssWidth = Math.max(240, Math.floor(rect.width));
+          cssHeight = Math.max(200, Math.floor(rect.height || window.innerHeight));
+          const viewAspect = cssWidth / cssHeight;
+          if (viewAspect > safeAspect) {
+            // Viewport wider than artwork: fit full height edge-to-edge
+            artH = cssHeight;
+            artW = Math.round(artH * safeAspect);
+            artX = Math.round((cssWidth - artW) * 0.5);
+            artY = 0;
+          } else {
+            // Viewport taller than artwork (e.g. phone portrait + 16:9 photo): fill full width
+            artW = cssWidth;
+            artH = Math.round(artW / safeAspect);
+            artX = 0;
+            artY = Math.round((cssHeight - artH) * 0.5);
+          }
+        } else {
+          cssWidth = Math.max(240, Math.floor(rect.width));
+          cssHeight = Math.max(180, Math.round(cssWidth / safeAspect));
+          artW = cssWidth;
+          artH = cssHeight;
+        }
+
+        const prevSize = sizeRef.current;
+        const nextMetrics: ViewportMetrics = {
+          width: cssWidth,
+          height: cssHeight,
+          dpr,
+          artX,
+          artY,
+          artW,
+          artH,
+        };
+        sizeRef.current = nextMetrics;
+
         if (prevSize.width > 0 && prevSize.height > 0 && cameraRef.current.scale > 1) {
           const rx = cssWidth / prevSize.width;
           const ry = cssHeight / prevSize.height;
@@ -1514,8 +1587,7 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
             cameraRef.current.scale,
             cameraRef.current.offsetX * rx,
             cameraRef.current.offsetY * ry,
-            cssWidth,
-            cssHeight,
+            nextMetrics,
           );
           cameraRef.current.offsetX = clamped.offsetX;
           cameraRef.current.offsetY = clamped.offsetY;
@@ -1531,6 +1603,7 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
         }
         canvas.style.width = `${cssWidth}px`;
         canvas.style.height = `${cssHeight}px`;
+        canvas.dataset.foryouArtRect = `${artX},${artY},${artW},${artH},${dpr}`;
 
         if (!rippleGlowCanvasRef.current) {
           rippleGlowCanvasRef.current = document.createElement("canvas");
@@ -1558,7 +1631,7 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
         observer.disconnect();
         window.removeEventListener("resize", updateCanvasSize);
       };
-    }, [aspectRatio]);
+    }, [aspectRatio, fullBleed]);
 
     // 60 FPS HiDPI rendering, vector zoom/pan camera, viewport culling & ripple physics
     useEffect(() => {
@@ -1587,7 +1660,8 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
         const frameCount = currentMedia.frames.length;
         if (frameCount === 0) return;
 
-        const { width, height, dpr } = sizeRef.current;
+        const metrics = sizeRef.current;
+        const { width, height, dpr, artX, artY, artW, artH } = metrics;
 
         // Smooth camera lerp when animating button / double-tap / reset zooms
         if (advanceTime && cam.animating) {
@@ -1611,8 +1685,7 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
             cam.scale,
             cam.offsetX,
             cam.offsetY,
-            width,
-            height,
+            metrics,
           );
           cam.scale = clamped.scale;
           cam.offsetX = clamped.offsetX;
@@ -1642,13 +1715,13 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
             : 0;
         const activeFrame = currentMedia.frames[frameIndex] ?? currentMedia.frames[0];
 
-        // 1. Rebuild non-overlapping glyph layout only when dimensions/density/font/text change
-        const nextLayoutKey = `${width}x${height}|${rowCount}|${currentConfig.fontStyle}|${tokensRef.current.length}`;
+        // 1. Rebuild non-overlapping glyph layout only when artwork rect/density/font/text change
+        const nextLayoutKey = `${artW}x${artH}|${rowCount}|${currentConfig.fontStyle}|${tokensRef.current.length}`;
         if (layoutKeyRef.current !== nextLayoutKey || !layoutRef.current) {
           layoutRef.current = buildNonOverlappingLayout(
             ctx,
-            width,
-            height,
+            artW,
+            artH,
             rowCount,
             currentConfig.fontStyle,
             fontsRef.current,
@@ -1805,13 +1878,13 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
 
         const { r: sR, g: sG, b: sB, luma: sLuma } = sampled;
 
-        // Fast viewport culling in world space (O(1) row skipping + horizontal bounds check)
+        // Fast viewport culling in artwork-local space (O(1) row skipping + horizontal bounds)
         const invScale = 1 / renderScale;
         const cullMargin = rowHeight * 2.5;
-        const minVisX = -renderOffsetX * invScale - cullMargin;
-        const maxVisX = (width - renderOffsetX) * invScale + cullMargin;
-        const minVisY = -renderOffsetY * invScale - cullMargin;
-        const maxVisY = (height - renderOffsetY) * invScale + cullMargin;
+        const minVisX = -renderOffsetX * invScale - artX - cullMargin;
+        const maxVisX = (width - renderOffsetX) * invScale - artX + cullMargin;
+        const minVisY = -renderOffsetY * invScale - artY - cullMargin;
+        const maxVisY = (height - renderOffsetY) * invScale - artY + cullMargin;
 
         const firstRow = Math.max(0, Math.floor(minVisY / rowHeight));
         const lastRow = Math.min(layoutRowCount - 1, Math.ceil(maxVisY / rowHeight));
@@ -1820,7 +1893,7 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
 
         const idleAmpX = rowHeight * 0.14 * waveMult;
         const idleAmpY = rowHeight * 0.12 * waveMult;
-        const physicsScale = Math.max(4, Math.min(width, height) * 0.015);
+        const physicsScale = Math.max(4, Math.min(artW, artH) * 0.015);
         const pColsMinus1 = pCols - 1;
         const pRowsMinus1 = pRows - 1;
 
@@ -1896,8 +1969,8 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
           const baseAlpha = Math.min(1, 0.14 + Math.pow(adjLuma, 0.78) * 0.86 + en * 0.3);
           const alpha = isSep[i] ? baseAlpha * 0.65 : baseAlpha;
 
-          const drawX = baseX + idleX + pxDisp;
-          const drawY = gyArr[i] + idleY + pyDisp;
+          const drawX = artX + baseX + idleX + pxDisp;
+          const drawY = artY + gyArr[i] + idleY + pyDisp;
 
           const colorStr = computePhotographicColor(
             currentConfig.colorMode,
@@ -2013,23 +2086,21 @@ export const AsciiCanvas = forwardRef<HTMLCanvasElement, AsciiCanvasProps>(
           className={`block w-full touch-none select-none ${cursorClass}`}
         />
 
-        {/* Subtle Non-Intrusive Zoom Hint on Load */}
+        {/* Subtle Non-Intrusive Zoom Hint on Load (desktop/tablet only so mobile stays clutter-free) */}
         {!hasInteractedZoom && !isZoomed && (
-          <div className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-[calc(100%-8.5rem)]">
-            <div className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/10 bg-[#0a0a10]/70 px-2.5 py-1 text-[11px] text-zinc-400 backdrop-blur-md">
+          <div className="pointer-events-none absolute bottom-3 left-3 z-10 hidden md:block">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#0a0a10]/70 px-2.5 py-1 text-[11px] text-zinc-400 backdrop-blur-md">
               <ZoomIn className="h-3 w-3 shrink-0 text-rose-400/90" />
-              <span className="truncate">
-                Scroll or pinch to zoom &amp; read words
-              </span>
+              <span>Scroll or pinch to zoom &amp; read words</span>
             </div>
           </div>
         )}
 
-        {/* Minimal Floating Zoom & Touch Mode HUD (Bottom-Right) */}
+        {/* Minimal Floating Zoom & Touch Mode HUD */}
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
-          className="absolute right-3 bottom-3 z-10 flex items-center gap-1 rounded-full border border-white/12 bg-[#0a0a10]/78 p-1 text-zinc-200 shadow-lg shadow-black/50 backdrop-blur-md"
+          className={`absolute z-10 flex items-center gap-1 rounded-full border border-white/12 bg-[#0a0a10]/78 p-1 text-zinc-200 shadow-lg shadow-black/50 backdrop-blur-md ${zoomHudClassName}`}
         >
           {isZoomed && (
             <>
