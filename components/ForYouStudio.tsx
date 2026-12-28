@@ -340,6 +340,7 @@ export function ForYouStudio() {
 
       setGeneratedLink(body);
       setGeneratedSignature(currentSignature);
+      window.dispatchEvent(new CustomEvent("foryou:link-generated"));
     } catch (err) {
       setShareError(
         err instanceof Error

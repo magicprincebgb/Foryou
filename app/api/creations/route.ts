@@ -6,6 +6,7 @@ import {
   validateCreateCreationPayload,
 } from "@/lib/creations";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
+import { incrementLinksGenerated } from "@/lib/stats";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
 const RATE_LIMIT_MAX_REQUESTS = 20;
@@ -121,6 +122,11 @@ export async function POST(request: Request) {
       { status: 500 },
     );
   }
+
+  // Increment persistent global links counter (non-blocking if stats table is missing)
+  void incrementLinksGenerated().catch((err) => {
+    console.error("[POST /api/creations] Failed to increment links counter:", err);
+  });
 
   const siteUrl = (
     process.env.NEXT_PUBLIC_SITE_URL || "https://foryou.magicprincebgb.tech"

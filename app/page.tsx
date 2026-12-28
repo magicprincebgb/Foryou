@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { LANGUAGES } from "@/lib/languages";
 import { ForYouStudio } from "@/components/ForYouStudio";
+import { FooterStats } from "@/components/FooterStats";
 
 export default function HomePage() {
   return (
@@ -50,16 +51,35 @@ export default function HomePage() {
       </main>
 
       <footer className="border-t border-white/[0.06] py-6">
-        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 px-4 text-xs text-zinc-500 sm:px-6">
-          <Link href="/" aria-label="ForYou" className="inline-flex items-center">
-            <Image
-              src="/foryou-wordmark.png"
-              alt="ForYou"
-              width={1246}
-              height={356}
-              className="h-5 w-auto opacity-80 mix-blend-lighten transition-opacity hover:opacity-100"
-            />
-          </Link>
+        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-4 px-4 text-xs text-zinc-500 sm:px-6">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Link href="/" aria-label="ForYou" className="inline-flex items-center">
+              <Image
+                src="/foryou-wordmark.png"
+                alt="ForYou"
+                width={1246}
+                height={356}
+                className="h-5 w-auto opacity-80 mix-blend-lighten transition-opacity hover:opacity-100"
+              />
+            </Link>
+            <span aria-hidden="true" className="hidden text-zinc-700 sm:inline">
+              •
+            </span>
+            <span>
+              Designed and developed by{" "}
+              <a
+                href="https://magicprincebgb.tech"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-rose-400 underline-offset-4 transition-colors hover:text-rose-300 hover:underline"
+              >
+                magicprincebgb
+              </a>
+            </span>
+          </div>
+
+          <FooterStats />
+
           <span className="font-mono">
             Original media never uploaded • Links expire in 24h
           </span>
