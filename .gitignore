@@ -13,29 +13,56 @@
 # testing
 /coverage
 
-# next.js
+# next.js & build outputs
 /.next/
 /out/
-
-# production
 /build
+*.tsbuildinfo
+next-env.d.ts
 
-# misc
-.DS_Store
+# environment & secret files (never commit real credentials)
+.env
+.env.*
+.env*.local
+*.env
+!.env.example
+
+# private keys, certificates & credential files
 *.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+*.jks
+.secrets
+secrets.*
+*credentials*.json
+*service-account*.json
 
-# debug
+# local cloud / deployment / database state
+.vercel
+.supabase/
+.coolify/
+docker-compose.override.yml
+*.db
+*.sqlite
+*.sqlite3
+
+# debug & logs
+logs/
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
-
-# vercel
-.vercel
-
-# typescript
-*.tsbuildinfo
-next-env.d.ts
+# OS & editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
