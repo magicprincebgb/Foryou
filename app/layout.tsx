@@ -20,10 +20,7 @@ const SITE_URL =
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: {
-    default: "ForYou — Say I Love You in Every Language",
-    template: "%s | ForYou",
-  },
+  title: "ForYou",
   description:
     "Create and share expressive dark-mode typography art using curated 'I Love You' phrases across 40 world languages, custom phrases, or multi-language mixes.",
   applicationName: "ForYou",

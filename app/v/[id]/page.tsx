@@ -19,7 +19,7 @@ const SHARE_OG_DESCRIPTION =
   "Someone made animated ASCII art for you — view before it disappears in 24 hours";
 
 export const metadata: Metadata = {
-  title: SHARE_OG_TITLE,
+  title: "ForYou",
   description: SHARE_OG_DESCRIPTION,
   openGraph: {
     type: "website",
